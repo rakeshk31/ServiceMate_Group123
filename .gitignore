@@ -1,0 +1,48 @@
+
+# Credentials and environment
+.env
+.env.*
+!.env.example
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local databases and runtime data
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+
+# Local logs
+*.log
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Temporary and archive files
+*.tmp
+*.bak
+*.zip
+# All SQLite database files, anywhere in the project
+*.db
+*.sqlite
+*.sqlite3
+# Historical backup files
+*_backup*.py
+*_backup*.db
+# Local inspection output
+experiments_inventory.txt
+# Historical backup files
+*_backup*.py
+*_backup*.txt
+*_backup*.json

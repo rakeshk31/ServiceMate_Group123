@@ -1,0 +1,35 @@
+{
+  "priority": {
+    "estimated_tokens": 165,
+    "test_budget": 180,
+    "removed": [
+      "old_history",
+      "long_term_memory",
+      "recent_history"
+    ],
+    "kept_parts": {
+      "system": 133,
+      "current_user": 13,
+      "recent_history": 1,
+      "long_term_memory": 1,
+      "tool_results": 9,
+      "old_history": 1
+    }
+  },
+  "fifo": {
+    "estimated_tokens": 176,
+    "test_budget": 180,
+    "removed": [
+      "old_history",
+      "recent_history"
+    ],
+    "kept_parts": {
+      "system": 133,
+      "current_user": 13,
+      "recent_history": 1,
+      "long_term_memory": 12,
+      "tool_results": 9,
+      "old_history": 1
+    }
+  }
+}
