@@ -82,8 +82,7 @@ Other optional integrations may require their own provider credentials. Refer to
 Provider-specific dependency files:
 
 - `requirements-groq.txt`
-- `requirements-gemini.txt`
-- `requirements-openai.txt`
+-  
 
 The complete `requirements.txt` is intended for the combined project environment.
 
@@ -174,7 +173,7 @@ python experiments/task6_cache_benchmark.py
 | Task 4 — State and memory | `docs/task4_state_memory.md` | Consent, persistence, update, retrieval and forget |
 | Task 5 — Model optimisation and cost | `docs/task5_model_optimisation_cost.md` | Token comparison and monthly cost estimate |
 | Task 6 — V16 challenge and improvement | `docs/task6_challenge_improvement.md` | Context stress test and cache benchmark |
-| Task 7 — Report and evaluation | `docs/task7_report_notes.md` | Quality evaluation, failure analysis and evidence |
+| Task 7 — Report and evaluation | Consolidated technical report (PDF) | Quality evaluation, failure analysis and evidence appendices |
 
 ### Task 2 and Task 5 experiment interpretation
 

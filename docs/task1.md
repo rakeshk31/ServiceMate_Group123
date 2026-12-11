@@ -58,38 +58,7 @@ The Streamlit application delegates conversational requests to the deterministic
 The project also retains a deterministic baseline through `servicemate.py`, which provides direct intent routing and context-budget enforcement.
 
 ### Architecture diagram
-
-```mermaid
-flowchart TD
-    U[Library Customer] --> UI[Streamlit Interface<br/>app.py]
-
-    UI --> R[ReAct Orchestrator<br/>task3_react.py]
-    UI <--> SS[Streamlit Session State<br/>Chat History and Pending Task]
-
-    R --> P[Deterministic Planning<br/>Workflow Steps]
-    P --> T[Validated Tool Layer<br/>task3_tools.py]
-
-    T --> S[Book Search]
-    T --> A[Availability Check]
-    T --> F[Fine Retrieval]
-    T --> B[Reservation]
-
-    S --> DB[(SQLite Database)]
-    A --> DB
-    F --> DB
-    B --> DB
-
-    R <--> TS[Persisted Agent Task State<br/>agent_tasks]
-
-    UI --> MM[Memory Manager<br/>memory_manager.py]
-    MM <--> MEM[(Customer Memory<br/>conversation_state)]
-
-    BL[Baseline Service<br/>servicemate.py] --> CM[Context Manager<br/>context_manager.py]
-    CM --> LOG[Structured Event Logging<br/>run_log.jsonl]
-
-    R --> LOG
-    BL --> LOG
-```
+![alt text](Architecture.png)
 
 ### Component responsibilities
 
