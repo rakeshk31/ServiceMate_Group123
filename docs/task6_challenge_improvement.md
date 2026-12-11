@@ -1,73 +1,223 @@
-# Task 6 — V16 Special Challenge and Own Improvement
+# ServiceMate V16 — Task 6: Special Challenge and Engineering Improvement
 
-**Team:** Group 123, Variant V16  
-**Domain:** Library services  
-**Variant challenge:** Small context window
+**Course:** AIMLCZG521 — Conversational AI  
+**Assignment:** Group Assignment 1  
+**Group:** 123  
+**Variant:** V16 — Library Services with Small Context Window
 
-## 6.1 Special challenge: enforce the 3,000-token context limit in code
+---
 
-The assignment's V16 rule requires the complete prompt to fit within 3,000 tokens, including a 400-token reply reserve. `context_manager.py` now builds the prompt sections and enforces this limit at runtime. The 400-token reply reserve and 400-token safety/formatting overhead reserve are included in the total. The current token estimator is the project's reproducible approximation of four characters per token; it is not a model-specific tokenizer.
+## 6.1 Special Challenge: Enforcing the 3,000-Token Context Limit
+
+### Challenge
+
+The V16 special challenge requires the complete prompt to remain within a maximum context window of 3,000 tokens, including a 400-token response reserve.
+
+ServiceMate implements context-budget enforcement in `context_manager.py`. The `build_context()` function constructs the prompt sections, estimates their token usage, and removes lower-priority context when the total exceeds the configured limit.
+
+The implementation includes:
+
+- 3,000-token maximum context.
+- 400-token response reserve.
+- 400-token overhead reserve.
+- Section-level token estimates.
+- Context-trimming records.
+- A content-free report of removed sections.
+
+The `servicemate.py` function `fit_context()` delegates to `context_manager.build_context()`.
+
+### Token estimation
+
+The implementation uses a reproducible character-based approximation:
+
+\[
+\operatorname{tok}(s)=\max(1,\lceil |s|/4 \rceil)
+\]
+
+This provides consistent estimates for the context-budget experiment. It is not an exact model-specific tokenizer measurement.
 
 ### Trimming policy
 
-1. Keep the system rules and current user request as high priority.
+The context manager follows a defined priority:
+
+1. Preserve system instructions and the current user request.
 2. Remove the oldest conversation-history lines first.
-3. If still over budget, remove memory lines, then tool-output lines.
-4. For an exceptionally long single user message, preserve its beginning (normally the intent) and truncate its end as a last resort.
-5. Record the token estimate, section allocation, sections trimmed and tokens removed. The log stores section names/counts, not the discarded customer text.
+3. Remove memory content if the context still exceeds the limit.
+4. Remove tool-result content next.
+5. If necessary, truncate the suffix of an exceptionally long user request while retaining its beginning.
+6. Truncate the system-instruction prefix only as a final fallback.
 
-`servicemate.fit_context()` now delegates to `context_manager.build_context()`. This is a code-level change, not only a prompt edit.
+The response and overhead reserves remain fixed.
 
-### Test cases and expected versus actual
+The context report records the estimated total, usage by section, removed sections, and estimated tokens removed. It does not record the discarded customer text.
 
-Run `python experiments/task6_context_stress.py`. The generated evidence is `experiments/task6_context_results.json`.
+### Context stress-test results
 
-| Test | Expected | Actual result |
+The experiment is implemented in `experiments/task6_context_stress.py`. Its results are stored in `experiments/task6_context_results.json`.
+
+| Test case | Expected behaviour | Recorded result |
 |---|---|---|
-| Normal turn | Fit below 3,000; no trimming needed | 963 estimated tokens; no sections removed |
-| Long history (80 synthetic turns) | Stay within 3,000; oldest history removed first; preserve current request | 2,942 tokens; 61 oldest history lines removed; current request retained |
-| Edge: extremely long current message | Stay within 3,000 and report truncation | Exactly 3,000 tokens; user-message suffix truncated; beginning of request retained |
+| Normal interaction | Remain below 3,000 tokens without trimming. | 963 estimated tokens; no sections removed. |
+| Long conversation history | Remove oldest history while preserving the current request. | 2,942 estimated tokens; 63 history lines removed. |
+| Extremely long current request | Remain within the limit and record truncation. | Exactly 3,000 estimated tokens; user-request suffix truncated. |
 
-All three tests reported `within_budget: true`. The edge case is important because a very long current message can exceed the budget even after all older context is removed.
+All three test cases recorded:
 
-### Design decision forced by the challenge
+`within_budget: true`
 
-We prioritised the current user request and system safety rules over historical context. Oldest history is removed first because it is usually least relevant to the current turn. Memory is kept longer than history because it can contain durable preferences. An oversized current message is truncated only as a last resort, and its beginning is retained to preserve the request's intent. A production version should additionally tell the user when the request was truncated and ask them to resend missing details.
+### Edge-case handling
 
-## 6.2 Own improvement: TTL cache for read-only library lookups
+The extremely long user-message test is important because removing all lower-priority history, memory, and tool output may still be insufficient to fit an unusually large current request.
 
-Beyond the assignment brief, we added `read_cache.py`, a small in-memory time-to-live (TTL) cache for read-only book-search and customer-fines lookups. The cache lifetime is 30 seconds. Cache keys include the search query or customer ID so one customer's fine result cannot be returned for another customer. Successful reservations invalidate the book-search cache because availability has changed. Write operations are never served from cache; reservation confirmation and database idempotency remain authoritative.
+In this case, the implementation preserves the beginning of the request and truncates its suffix. This prioritizes the initial request context while maintaining the configured budget.
 
-### Why this improvement?
+The trimming report records the affected section and estimated tokens removed.
 
-Repeated identical read-only queries need not execute the same SQLite lookup repeatedly. This is a simple latency optimisation that does not change the answer content. It also demonstrates caching and cache invalidation from the course's system-optimisation topics.
+---
 
-### Measured effect
+## 6.2 Engineering Improvement: TTL Cache for Read-Only Operations
 
-Run `python experiments/task6_cache_benchmark.py`. It performs 30 uncached SQLite searches and 30 cached lookups after warming the cache. The measured run in this package produced:
+### Improvement overview
 
-| Measure | Uncached | Cached |
+In addition to context-budget enforcement, ServiceMate implements a time-to-live (TTL) cache for frequently repeated read-only library operations.
+
+The implementation is provided in `read_cache.py`.
+
+The cache is used for:
+
+- Book catalogue searches.
+- Customer fine lookups.
+
+The cache lifetime is 30 seconds.
+
+### Cache behaviour
+
+| Operation | Cache behaviour |
+|---|---|
+| Book search | Uses a normalized search-query key. |
+| Fine lookup | Uses a customer-specific key. |
+| Successful reservation | Invalidates the book-search cache because availability may have changed. |
+| Reservation write | Always executes through the database operation; it is not served from cache. |
+
+Customer-specific fine cache keys prevent one customer's cached result from being used for another customer.
+
+Reservation confirmation and database idempotency remain authoritative. The cache is used only to reduce repeated read-only lookup work.
+
+### Why caching was selected
+
+Repeated identical read-only queries can execute the same SQLite lookup multiple times.
+
+A short-lived cache avoids unnecessary repeated queries while preserving the existing tool and database boundaries.
+
+The cache also demonstrates two important engineering concepts:
+
+- Time-based cache expiration.
+- Cache invalidation after a data-changing operation.
+
+### Benchmark methodology
+
+The benchmark is implemented in:
+
+`experiments/task6_cache_benchmark.py`
+
+The recorded experiment performed:
+
+- 30 uncached SQLite searches.
+- 30 cached lookups after warming the cache.
+- Measurement of mean and median lookup latency.
+
+The recorded results are stored in:
+
+`experiments/task6_cache_results.json`
+
+### Measured benchmark results
+
+| Metric | Uncached | Cached |
 |---|---:|---:|
-| Mean lookup latency | 0.0260 ms | 0.0074 ms |
-| Median lookup latency | 0.0158 ms | 0.0043 ms |
+| Repeated lookups | 30 | 30 |
+| Mean lookup latency | 0.0621 ms | 0.0042 ms |
+| Median lookup latency | 0.0574 ms | 0.0038 ms |
 
-Mean local lookup latency decreased by **71.43%** in the final packaged run. Results are machine- and load-dependent; the measurement is a local SQLite microbenchmark and does not claim a reduction in remote LLM latency. The output is saved in `experiments/task6_cache_results.json`.
+The recorded mean latency reduction is:
 
-## 6.3 Tests
+\[
+\frac{0.0621-0.0042}{0.0621}\times100
+=93.24\%
+\]
 
-The Task 6 test suite checks the 3,000-token bound, long-history trimming, oversized-user-message edge case, cache hit consistency, TTL expiry and cache invalidation.
+The experiment JSON records a mean latency reduction of **93.18%**, based on its underlying benchmark values before rounding.
 
-```bash
-python -m unittest discover -s tests -p "test_task6.py" -v
-python -m unittest discover -s tests -v
-python experiments/task6_context_stress.py
-python experiments/task6_cache_benchmark.py
-```
+The cache therefore demonstrated a substantial reduction in local lookup latency in this microbenchmark.
 
-The packaged run passed all **5 Task 6 tests** and all **34 project tests**. Re-run the commands in your Colab environment and retain the newly generated JSON evidence for your final report.
+This result measures local SQLite lookup performance. It does not measure or establish a reduction in remote model inference latency.
 
-## Limitations
+---
 
-- Token counts use a four-characters-per-token approximation, not the tokenizer for each LLM tested in Task 5. State this limitation in the report.
-- The cache is process-local and resets when the application restarts. A multi-worker deployment would need a shared cache or accept per-worker caches.
-- Cache TTL and local benchmark numbers should be treated as demonstration settings, not production service-level guarantees.
+## 6.3 Automated Test Evidence
+
+The Task 6 test suite covers:
+
+- Context usage within the 3,000-token limit.
+- Long-history trimming.
+- Extremely long user-message handling.
+- Cache-hit consistency.
+- TTL expiration.
+- Cache invalidation.
+
+The recorded Task 6 test suite passed **5/5 tests**.
+
+The broader recorded project test run passed **34 tests**.
+
+The relevant experiment and test files are:
+
+| File | Purpose |
+|---|---|
+| `context_manager.py` | Context construction and trimming. |
+| `read_cache.py` | TTL cache implementation. |
+| `experiments/task6_context_stress.py` | Context stress-test execution. |
+| `experiments/task6_context_results.json` | Context stress-test results. |
+| `experiments/task6_cache_benchmark.py` | Cache benchmark execution. |
+| `experiments/task6_cache_results.json` | Cache benchmark results. |
+| `tests/test_task6.py` | Task 6 automated tests. |
+
+---
+
+## 6.4 Design Trade-offs and Limitations
+
+### Context management
+
+- The token estimator uses a four-characters-per-token approximation rather than a model-specific tokenizer.
+- An exceptionally long current request can be truncated after lower-priority context has been removed.
+- The context report records section names and token estimates rather than discarded customer text.
+
+### TTL cache
+
+- The cache is process-local and resets when the application restarts.
+- A multi-worker deployment would require a shared cache or independent per-worker caches.
+- Cache lifetime and benchmark results are demonstration settings rather than production service-level guarantees.
+- Cache performance depends on the lookup workload and runtime environment.
+
+---
+
+## Task 6 Summary
+
+ServiceMate addresses the V16 small-context-window challenge through a dedicated context manager that enforces a 3,000-token estimated budget, including response and overhead reserves.
+
+The stress tests demonstrate bounded context usage for normal interactions, long conversation histories, and exceptionally long user requests. The context manager also records which sections were trimmed and the corresponding estimated token reductions.
+
+The additional TTL cache improves repeated read-only catalogue and fine lookups. The recorded local benchmark reports a 93.18% reduction in mean lookup latency.
+
+Together, context-budget enforcement and read-through caching demonstrate two engineering improvements: controlled prompt-context growth and reduced repeated database lookup work.
+
+---
+
+## Assignment Requirement Mapping
+
+| Task 6 requirement | Document section |
+|---|---|
+| V16 context-window challenge | Section 6.1 |
+| Context trimming and edge-case handling | Section 6.1 |
+| Code-level engineering improvement | Section 6.2 |
+| Measured improvement | Section 6.2 |
+| Automated test evidence | Section 6.3 |
+| Design trade-offs and limitations | Section 6.4 |

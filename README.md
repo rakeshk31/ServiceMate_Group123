@@ -1,80 +1,103 @@
-# ServiceMate V16 — Library Services
+# ServiceMate V16 — Conversational Library Assistant
 
 **BITS Pilani | AIMLCZG521 — Conversational AI | Group Assignment 1**  
-**Group:** 123 · **Variant:** V16 — Library Services with a Small Context Window
+**Group:** 123  
+**Variant:** V16 — Library Services with a Small Context Window
 
-ServiceMate is an academic conversational library-services prototype. It supports book search, reservation workflows, customer-fine enquiries, conversation state, consent-based long-term preferences, and a constrained context window.
+ServiceMate is an academic conversational AI prototype that supports library book search, reservation workflows and customer-fine enquiries. It demonstrates tool orchestration, structured request handling, conversation state, consent-based long-term memory, context-window management and reliability controls.
 
-> **Prototype notice:** This project uses synthetic customer and library data. It is not a production library system.
+> **Prototype notice:** ServiceMate uses synthetic customer and library data. It is an academic prototype, not a production library management system.
 
 ## 1. Features
 
-- Book search, reservation and customer-fine enquiries.
-- ReAct-style tool execution with clarification and reservation confirmation.
-- Input validation and request/idempotency handling.
-- Short-term conversation state and pending-action management.
-- Consent-based long-term preference storage, updating and forgetting.
-- V16 context management with a 3,000-token estimated budget.
-- 400-token response reserve and 400-token overhead.
-- 30-second TTL cache for read-only book-search and customer-fine lookups.
-- Experiment scripts, test suites and supporting evidence.
+- Search books by title, author or keyword.
+- Check book availability and customer fines.
+- Execute multi-step workflows using a ReAct-style orchestration pattern.
+- Request explicit customer confirmation before reservation.
+- Validate tool inputs and prevent duplicate reservation requests through idempotency.
+- Persist resumable workflow state.
+- Maintain short-term conversation state in SQLite.
+- Save, retrieve, update and forget long-term preferences with explicit consent.
+- Enforce the V16 estimated 3,000-token context budget.
+- Reserve 400 estimated tokens for the response and 400 for overhead.
+- Cache read-only book-search and customer-fine lookups using a 30-second TTL.
+- Include experiment scripts, automated tests and supporting evidence.
 
-## 2. Project structure
+## 2. Architecture and project structure
 
-| Area | Main files |
-|---|---|
-| Streamlit UI | `app.py` |
-| Library operations and CLI | `servicemate.py` |
-| ReAct workflow and tools | `task3_react.py`, `task3_tools.py` |
-| Intent validation | `validators.py`, `improved_parser.py` |
-| Context management | `context_manager.py` |
-| Memory management | `memory_manager.py` |
-| Read cache | `read_cache.py` |
-| LLM integration | `llm_handler.py`, `groq_eval_client.py` |
-| Intent schema | `schemas/intent_schema.json` |
-| Tests | `tests/` |
-| Experiments | `experiments/` |
-| Documentation | `docs/` |
+| Component | Main files | Responsibility |
+|---|---|---|
+| User interface | `app.py` | Streamlit chat interface and customer interaction |
+| Core application | `servicemate.py` | Database operations and deterministic baseline workflow |
+| ReAct orchestration | `task3_react.py` | Multi-step execution, observation, adaptation and task recovery |
+| Tool layer | `task3_tools.py` | Search, availability, fines and reservation operations |
+| Intent handling | `validators.py`, `improved_parser.py` | Request parsing and validation |
+| Context management | `context_manager.py` | Context-budget calculation and trimming |
+| Memory management | `memory_manager.py` | Conversation state and consent-based preferences |
+| Read cache | `read_cache.py` | TTL caching and invalidation |
+| LLM integration | `llm_handler.py`, `groq_eval_client.py` | Optional model integrations and experiment clients |
+| Structured output | `schemas/intent_schema.json` | Intent and request schema |
+| Automated tests | `tests/` | Unit and workflow tests |
+| Experiments | `experiments/` | Evaluation scripts, outputs and measurements |
+| Documentation | `docs/` | Task-wise technical documentation |
+
+The application retains a deterministic baseline for core library operations. The ReAct-style workflow handles dependent multi-step operations. Model-based request-understanding experiments are evaluated separately; model output does not independently authorize reservation writes.
 
 ## 3. Environment setup
 
-Requires Python 3.10 or later.
+**Prerequisites:** Python 3.10 or later.
 
 ### Windows PowerShell
+
+Create and activate a virtual environment:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
+```
+
+Install the project dependencies:
+
+```powershell
 pip install -r requirements.txt
+```
+
+Create a local environment file:
+
+```powershell
 Copy-Item .env.example .env
 ```
 
-Configure only the API keys required for the experiments you intend to execute:
+Configure only the credentials required for the experiment or integration being executed. For example, the Groq experiments require:
 
 ```dotenv
 GROQ_API_KEY=your_groq_api_key
-GEMINI_API_KEY=your_gemini_api_key
-OPENAI_API_KEY=your_openai_api_key
 ```
 
-Never commit `.env` or real API credentials.
+Other optional integrations may require their own provider credentials. Refer to `docs/provider_configuration.md` before enabling them.
 
-Provider-specific dependencies are available in:
+**Security:** Never commit `.env`, API keys, access tokens or other secrets. Commit only the sanitized `.env.example`.
+
+Provider-specific dependency files:
 
 - `requirements-groq.txt`
 - `requirements-gemini.txt`
 - `requirements-openai.txt`
 
-See `docs/provider_configuration.md` for provider responsibilities.
+The complete `requirements.txt` is intended for the combined project environment.
 
 ## 4. Run the application
+
+From the repository root:
 
 ```powershell
 streamlit run app.py
 ```
 
-Demo customer IDs include `C100` and `C200`. All customer and library records are synthetic. The application initializes its SQLite database through its database setup path. Local database files are excluded from Git.
+Open the local URL printed by Streamlit.
+
+Demo customer IDs include `C100` and `C200`. These are synthetic demonstration records.
 
 ### CLI examples
 
@@ -82,71 +105,106 @@ Demo customer IDs include `C100` and `C200`. All customer and library records ar
 python servicemate.py --message "Search The Alchemist" --customer C100
 
 python servicemate.py --message "Check my fines" --customer C100
-
-python servicemate.py --message "Reserve this book" --customer C100 --book-id B001 --confirm --request-key C100-B001-001
 ```
 
-Use the Streamlit interface to demonstrate interactive clarification and confirmation.
+Use the Streamlit interface to demonstrate interactive clarification, availability checks and reservation confirmation.
 
-## 5. Run tests
+Reservation operations must be performed through the application's confirmation workflow. Do not bypass the confirmation requirement when demonstrating a reservation.
 
-Run the complete unit-test suite:
+## 5. Run automated tests
+
+Run the complete test suite from the repository root:
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-Run individual task test modules:
+Run focused task test suites:
 
 ```powershell
 python -m unittest discover -s tests -p "test_task3.py" -v
+
 python -m unittest discover -s tests -p "test_task4.py" -v
-python -m unittest discover -s tests -p "test_task6.py" -v
+
+python -m unittest discover -s tests -p "*task6*.py" -v
 ```
 
-Some provider-specific checks require valid API credentials and network access.
+Record the actual output from the final checkout. Historical test counts should not be treated as a substitute for a fresh test run.
 
-## 6. V16 context-window implementation
+Some model-evaluation experiments require valid API credentials and network access.
 
-`context_manager.py` enforces an estimated maximum context budget of 3,000 tokens, including a 400-token response reserve and 400-token overhead.
+## 6. V16 — Small context-window implementation
 
-When the budget is exceeded, lower-priority context is trimmed and the removed sections are recorded for inspection.
+The V16 implementation manages an estimated maximum context budget of 3,000 tokens.
 
-**Measurement limitation:** The current estimator is a character-based approximation (approximately four characters per token), not the exact tokenizer for every evaluated model. Treat these context figures as estimates.
+The budget includes:
 
-## 7. Assignment implementation and evidence
+- System instructions and current user input.
+- Conversation history.
+- Relevant long-term memory.
+- Tool results.
+- 400 estimated tokens reserved for the response.
+- 400 estimated tokens reserved for overhead.
 
-- **Task 1:** `docs/task1.md`
-- **Task 2:** `docs/task2_prompting.md`; experiment calls, CSVs and summaries are under `experiments/task2/`.
-- **Task 3:** `docs/task3_tools_react.md`
-- **Task 4:** `docs/task4_state_memory.md`
-- **Task 5:** `docs/task5_model_optimisation_cost.md`
-- **Task 6:** `docs/task6_challenge_improvement.md`
-- **Task 7:** `docs/task7_report_notes.md`
+The implementation is in `context_manager.py`. The baseline `servicemate.run_turn()` path invokes context fitting through `fit_context()`.
 
-Task 5 includes an offline parser comparison in `experiments/task5_offline_parser_results.json`. The separate OpenAI model-comparison script is `experiments/task5_model_comparison.py`; it requires `OPENAI_API_KEY` and makes billable API calls. Do not interpret offline parser results as live LLM model-comparison results.
+When the context exceeds the configured budget, lower-priority context is removed according to the implementation's trimming policy. The resulting budget report records the estimated size and removed sections.
 
-Regenerate Task 6 experiments with:
+**Measurement limitation:** Token counts use an approximate four-characters-per-token calculation. They are not exact counts from a model-specific tokenizer.
+
+Reproduce the context stress test:
 
 ```powershell
 python experiments/task6_context_stress.py
+```
+
+Reproduce the cache benchmark:
+
+```powershell
 python experiments/task6_cache_benchmark.py
 ```
 
-Experiment outputs belong to their respective runs. Preserve run IDs and timestamps, and do not combine results from different runs without documenting the methodology.
+## 7. Assignment tasks and documentation
 
-## 8. Reproducibility and submission
+| Assignment task | Documentation | Main evidence |
+|---|---|---|
+| Task 1 — Service design and architecture | `docs/task1.md` | Architecture, component mapping and lifecycle |
+| Task 2 — Prompting and structured output | `docs/task2_prompting.md` | Groq prompt/model evaluation and validation |
+| Task 3 — Tools and ReAct | `docs/task3_tools_react.md` | Baseline comparison, tool safety and recovery |
+| Task 4 — State and memory | `docs/task4_state_memory.md` | Consent, persistence, update, retrieval and forget |
+| Task 5 — Model optimisation and cost | `docs/task5_model_optimisation_cost.md` | Token comparison and monthly cost estimate |
+| Task 6 — V16 challenge and improvement | `docs/task6_challenge_improvement.md` | Context stress test and cache benchmark |
+| Task 7 — Report and evaluation | `docs/task7_report_notes.md` | Quality evaluation, failure analysis and evidence |
 
-- Run tests from the repository root.
-- Preserve original experiment logs.
-- Retain model IDs, run IDs, timestamps and measurement methodology when reporting results.
-- Include the required report, source snapshot, test plan/data, logs and video link in the final assignment package.
-- Use `.env.example` as the configuration template.
-- Never include `.env`, API keys, `.venv`, local SQLite databases or machine-specific caches in the submission archive.
+### Task 2 and Task 5 experiment interpretation
+
+The primary Task 2 model/prompt evaluation uses Groq-hosted models. It contains 180 attempts across two models, three prompting conditions and 30 test cases.
+
+Task 5 reuses the relevant Task 2 measurements for a modeled monthly cost comparison. It is not an independent production-traffic billing measurement.
+
+The selected prompt optimisation compares the Qwen 3.8 27B V2 few-shot and V2 zero-shot conditions. The recorded modeled monthly cost reduction is 21.84%, while mean latency increased. Refer to `docs/task5_model_optimisation_cost.md` for assumptions, measurements and limitations.
+
+Do not interpret offline parser measurements as live LLM evaluation results.
+
+## 8. Reproducibility and evidence
+
+- Execute commands from the repository root unless otherwise stated.
+- Preserve experiment output files, timestamps and run identifiers.
+- Keep raw logs and derived summaries distinguishable.
+- Record the model ID, prompt version and generation settings for model experiments.
+- Distinguish estimated token counts from provider-reported token usage.
+- Report local SQLite benchmarks as local measurements, not production service-level guarantees.
+- Do not combine measurements from different runs without explaining the methodology.
+- Use synthetic customer and library data in demonstrations.
+- Do not include API credentials, personal information or private customer data in screenshots or recordings.
 
 ## 9. Known limitations
 
-- Customer IDs are demo inputs, not authenticated identities. A production implementation requires authentication, authorization and audit controls.
-- Context token counts are estimated rather than calculated using each model's native tokenizer.
-- External model availability, pricing, latency and versions can change.
-- All library and customer data is synthetic and intended only for academic evaluation.
+- Customer IDs are synthetic demonstration identifiers, not production authentication.
+- The application requires production-grade authentication and authorization before real customer deployment.
+- Context token counts are estimates, not model-native tokenizer measurements.
+- The read cache is process-local and resets when the application restarts.
+- Model availability, pricing, latency and provider APIs can change.
+- The Task 4 restart, update and forget screenshots demonstrate persistence on one calendar date. They do not establish memory continuity across three distinct calendar dates.
+- Model evaluation and manual quality-review samples are bounded experiments, not statistically representative production benchmarks.
+

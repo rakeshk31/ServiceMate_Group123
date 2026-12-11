@@ -1,544 +1,318 @@
-# ServiceMate -- Task 1: Design
+# ServiceMate V16 — Task 1: System Design
 
-**Course:** AIMLCZG521 -- Conversational AI\
-**Assignment:** Group Assignment 1\
-**Group:** 123\
-**Variant:** V16 -- Library Services with Small Context Window
+**Course:** AIMLCZG521 — Conversational AI  
+**Assignment:** Group Assignment 1  
+**Group:** 123  
+**Variant:** V16 — Library Services with Small Context Window
 
-------------------------------------------------------------------------
+---
 
-## 1(a) Service description
+## 1(a) Service Description
 
 ### Service overview
 
-ServiceMate is a conversational library-service assistant for registered
-library members, including students, faculty members and other library
-customers. It helps them make common library enquiries through a chat
-interface.
+ServiceMate is a conversational library-services assistant that enables registered library customers to perform common library operations through a chat interface.
 
-Group 123 is assigned **Variant V16 -- Library Services**. Its special
-challenge is a **small context window**: the complete prompt, including
-a 400-token reply reserve, must fit within 3,000 tokens. ServiceMate
-therefore manages conversation history and relevant memory carefully and
-records what is removed when the context limit is approached.
+The system supports three primary services:
 
-### Three main services
+1. **Book search**
+   - Search the library catalogue by title, author, or keyword.
+   - Return matching book details, including book ID, title, author, and availability.
+   - Request clarification when a search is ambiguous or insufficient.
 
-1.  **Search a book**
-    -   Search the library catalogue using a title, author or keyword.
-    -   Return matching book details, including book ID, title, author,
-        category and availability.
-    -   Ask for clarification when the search details are missing or
-        unclear.
-2.  **Reserve a book**
-    -   Accept a reservation request for a selected book.
-    -   Validate the customer and book, and check availability.
-    -   Ask for explicit customer confirmation before creating the
-        reservation.
-    -   Return a reservation reference only after the database confirms
-        success.
-    -   Prevent duplicate reservations when a request is repeated.
-3.  **Check fines**
-    -   Retrieve the current customer's fine records.
-    -   Display the fine amount and payment status.
-    -   Clearly report when no fine is pending.
+2. **Book reservation**
+   - Identify the requested book and check its availability.
+   - Validate the customer and book identifiers.
+   - Obtain explicit customer confirmation before making a reservation.
+   - Return a reservation reference only after the database confirms success.
+   - Prevent duplicate operations through idempotency keys.
 
-### What ServiceMate must never do
+3. **Fine checking**
+   - Retrieve fine records for the selected customer.
+   - Calculate and display the outstanding fine amount.
+   - Keep customer records isolated from other customers.
 
--   Never reserve a book without explicit customer confirmation.
--   Never reserve an unavailable book or create a reservation for an
-    invalid customer or book.
--   Never create duplicate reservations for a repeated request.
--   Never disclose one customer's reservations or fines to another
-    customer.
--   Never invent book details, availability, fine amounts or reservation
-    references.
--   Never claim that a reservation succeeded unless the database
-    operation succeeded.
--   Never treat requests outside the three supported services as
-    supported tasks; politely explain the service scope.
--   Never silently exceed the 3,000-token context budget or remove the
-    response reserve. Record what context was trimmed.
+### Functional and safety requirements
 
-------------------------------------------------------------------------
+ServiceMate follows these operational rules:
 
-## 1(b) Architecture
+- A reservation requires explicit customer confirmation.
+- An unavailable book cannot be reserved.
+- Invalid customer and book identifiers are rejected.
+- Repeated reservation requests must not create duplicate reservations.
+- Customer-specific records must be accessed within the selected customer's scope.
+- A successful reservation is reported only after the database operation succeeds.
+- Requests outside the supported library services receive an appropriate scope response.
+- Context preparation must respect the 3,000-token V16 limit, including reserved response and overhead capacity.
+
+---
+
+## 1(b) System Architecture
+
+### Architecture overview
+
+ServiceMate uses a layered architecture that separates the user interface, workflow orchestration, tool execution, persistent storage, memory, and context management.
+
+The Streamlit application delegates conversational requests to the deterministic ReAct-style workflow. The workflow coordinates library tools, observes their results, and persists task state so that multi-step operations can continue across application interactions.
+
+The project also retains a deterministic baseline through `servicemate.py`, which provides direct intent routing and context-budget enforcement.
 
 ### Architecture diagram
 
-The diagram maps the design to the starter project's actual modules and
-functions. **The current starter implementation uses a deterministic
-intent parser. A live LLM call is not yet connected to the execution
-path.**
-
-``` mermaid
+```mermaid
 flowchart TD
-    U[Library member] --> UI[Streamlit UI<br/>app.py]
-    UI --> CM[Conversation manager<br/>run_turn()]
-    UI <--> CS[Conversation state<br/>st.session_state.history]
-    CM --> CB[Context budget manager<br/>fit_context()]
-    CB --> IP[Intent parser<br/>parse_intent()]
-    IP -. planned LLM adapter .-> LLM[LLM<br/>not connected in current baseline]
-    IP --> RP[Request routing / workflow]
-    RP --> T1[search_books()]
-    RP --> T2[availability()]
-    RP --> T3[reserve()]
-    RP --> T4[customer_fines()]
-    T1 --> DB[(SQLite database<br/>connect())]
-    T2 --> DB
-    T3 --> DB
-    T4 --> DB
-    CM <--> MEM[Long-term memory<br/>remember() / recall() / forget()]
-    MEM <--> DB
-    CM --> LOG[JSONL event log<br/>log() → data/run_log.jsonl]
-    CM --> UI
+    U[Library Customer] --> UI[Streamlit Interface<br/>app.py]
+
+    UI --> R[ReAct Orchestrator<br/>task3_react.py]
+    UI <--> SS[Streamlit Session State<br/>Chat History and Pending Task]
+
+    R --> P[Deterministic Planning<br/>Workflow Steps]
+    P --> T[Validated Tool Layer<br/>task3_tools.py]
+
+    T --> S[Book Search]
+    T --> A[Availability Check]
+    T --> F[Fine Retrieval]
+    T --> B[Reservation]
+
+    S --> DB[(SQLite Database)]
+    A --> DB
+    F --> DB
+    B --> DB
+
+    R <--> TS[Persisted Agent Task State<br/>agent_tasks]
+
+    UI --> MM[Memory Manager<br/>memory_manager.py]
+    MM <--> MEM[(Customer Memory<br/>conversation_state)]
+
+    BL[Baseline Service<br/>servicemate.py] --> CM[Context Manager<br/>context_manager.py]
+    CM --> LOG[Structured Event Logging<br/>run_log.jsonl]
+
+    R --> LOG
+    BL --> LOG
 ```
 
-### Components and actual code mapping
-
-  ----------------------------------------------------------------------------
-  Component               Actual file/function         Responsibility
-  ----------------------- ---------------------------- -----------------------
-  User interface          `app.py` -- Streamlit        Accepts customer
-                          interface                    selection and chat
-                                                       messages, and displays
-                                                       responses.
-
-  Conversation manager    `servicemate.py` --          Coordinates context
-                          `run_turn()`                 preparation, intent
-                                                       detection, tool
-                                                       execution, response
-                                                       generation and logging.
-
-  Context manager         `fit_context()`              Estimates prompt size,
-                                                       reserves response space
-                                                       and trims older context
-                                                       under the V16 limit.
-
-  Intent detection        `parse_intent()`             Routes requests to
-                                                       search, reserve, fines,
-                                                       memory or out-of-scope
-                                                       handling in the current
-                                                       baseline.
-
-  LLM                     Not connected in current     A system-prompt
-                          baseline                     definition exists, but
-                                                       the current execution
-                                                       path uses deterministic
-                                                       parsing rather than a
-                                                       live model API.
-
-  Search tool             `search_books()`             Searches the book
-                                                       catalogue.
-
-  Availability tool       `availability()`             Checks whether a
-                                                       specified book is
-                                                       available.
-
-  Reservation tool        `reserve()`                  Validates and creates a
-                                                       reservation after
-                                                       confirmation; checks
-                                                       availability and uses a
-                                                       request key to prevent
-                                                       duplicate changes.
-
-  Fine tool               `customer_fines()`           Retrieves fine records
-                                                       for the selected
-                                                       customer.
-
-  Database                SQLite -- created through    Stores customers,
-                          `connect()`                  books, loans,
-                                                       reservations, fines and
-                                                       memory records.
-
-  Conversation state      `app.py` --                  Holds current chat
-                          `st.session_state.history`   history during the
-                                                       Streamlit session.
-
-  Long-term memory        `remember()`, `recall()`,    Stores, retrieves and
-                          `forget()` and SQLite        removes supported
-                          `memory` table               customer memory.
-
-  Logging                 `log()` --                   Records events such as
-                          `data/run_log.jsonl`         user turns,
-                                                       context-budget
-                                                       calculations and tool
-                                                       observations.
-  ----------------------------------------------------------------------------
-
-### Main design choices
-
-1.  **Streamlit for the user interface:** It provides a simple chat
-    interface and is quick to demonstrate. A separate web front end
-    would add development effort without improving the core experiment.
-
-2.  **SQLite for persistent data:** The assignment uses a small
-    controlled library dataset. SQLite is simple to run locally or in
-    Google Colab and supports relational tables. A remote database
-    server would add unnecessary deployment complexity for this
-    prototype.
-
-3.  **Separate functions for library tools:** Search, availability,
-    reservation and fine retrieval are separate functions. This keeps
-    operations modular and makes validation and testing easier than
-    using one large function for every service.
-
-4.  **Separate conversation state and long-term memory:** Streamlit
-    session history stores the current conversation. The SQLite memory
-    table stores persistent memory. Old chat turns can therefore be
-    trimmed without deleting deliberately stored long-term facts.
-
-5.  **Explicit context-budget management:** `fit_context()` estimates
-    tokens used by system instructions, user input, history, memory,
-    tool results, reply reserve and overhead. It trims older history
-    first and records removed content. This directly addresses the V16
-    challenge.
-
-6.  **Deterministic baseline before LLM integration:** `parse_intent()`
-    makes the initial system predictable and easy to debug. A live LLM
-    with structured output can later improve natural-language
-    understanding, but its calls, settings, token counts and outputs
-    must be implemented and logged before the report claims LLM-based
-    results.
-
-### Alternatives considered and rejected
-
-  -----------------------------------------------------------------------
-  Alternative             Decision                Reason
-  ----------------------- ----------------------- -----------------------
-  One large function for  Rejected                Mixes unrelated logic
-  all services                                    and makes testing and
-                                                  maintenance harder.
-
-  Remote database server  Rejected for this       Adds setup complexity
-                          prototype               for a small assignment
-                                                  dataset.
-
-  Send the full           Rejected                Can exceed the
-  conversation history                            3,000-token context
-  every turn                                      limit and wastes
-                                                  tokens.
-
-  Store every past        Rejected                Retains irrelevant
-  conversation                                    information and can
-  permanently as memory                           increase context size.
-
-  Reserve immediately     Rejected                Reservation changes
-  without confirmation                            library data and
-                                                  requires explicit
-                                                  customer approval.
-
-  Claim a live LLM is     Rejected                The current code path
-  already integrated                              uses deterministic
-                                                  intent parsing.
-  -----------------------------------------------------------------------
-
-------------------------------------------------------------------------
-
-## 1(c) Choosing the right pattern
-
-The three customer-facing functions are book search, book reservation
-and fine checking. The orchestration pattern is selected according to
-the complexity and risk of each request. A simple read-only request does
-not need a fully autonomous agent.
-
-  -----------------------------------------------------------------------
-  Customer request        Suitable pattern        Reason
-  ----------------------- ----------------------- -----------------------
-  "Find *The Alchemist*." **Router / direct tool  The intent and input
-                          call (no agent)**       are clear. Route
-                                                  directly to
-                                                  `search_books()`. No
-                                                  multi-step planning is
-                                                  needed.
-
-  "Show me books written  **Router / direct tool  This is a catalogue
-  by A.P.J. Abdul Kalam." call (no agent)**       search by author. The
-                                                  search tool can return
-                                                  the matching records
-                                                  directly.
-
-  "How much fine do I     **Router / direct tool  This is a read-only
-  have?"                  call (no agent)**       request. Route to
-                                                  `customer_fines()` for
-                                                  the current customer.
-
-  "Reserve *The           **Fixed workflow**      The system must
-  Alchemist* for me."                             identify the book,
-                                                  validate the customer,
-                                                  check availability, ask
-                                                  for confirmation and
-                                                  then create the
-                                                  reservation. The steps
-                                                  and safety conditions
-                                                  are known.
-
-  "Is *The Alchemist*     **Multi-step workflow / The system must
-  available? If yes,      constrained ReAct**     identify the book,
-  reserve it for me."                             check availability, ask
-                                                  for confirmation and
-                                                  reserve only after
-                                                  confirmation. The next
-                                                  action depends on the
-                                                  tool observation.
-
-  "Reserve book B001."    **Fixed workflow with   The book ID is
-                          confirmation**          supplied, but the
-                                                  system must still
-                                                  validate availability
-                                                  and obtain explicit
-                                                  confirmation before
-                                                  changing the database.
-
-  "Check my fine and find **Router with two       This contains two
-  *The Alchemist*."       independent tool        supported read-only
-                          calls**                 requests. The system
-                                                  can call the fine and
-                                                  search tools and
-                                                  combine the results.
-
-  "Tell me the latest     **Out-of-scope          This is outside the
-  cricket score."         response; no agent**    three library services.
-                                                  Calling library tools
-                                                  or starting an agent
-                                                  loop is unnecessary.
-  -----------------------------------------------------------------------
-
-### Why an agent is not needed for every request
-
-A direct router is more suitable for simple requests such as searching
-for a book or checking fines. These requests have a clear intent,
-require one read-only tool call and do not require the assistant to
-decide among dependent actions.
-
-A constrained agent or workflow is useful for a multi-step reservation
-because the next step depends on the availability result and customer
-confirmation. The agent must still follow fixed rules: it cannot skip
-confirmation or override the database's availability result.
-
-**Implementation note:** The current starter code implements basic
-intent routing and reservation confirmation. It does not yet implement a
-full LLM-driven ReAct planner or complete multi-intent orchestration.
-The patterns above describe the selected design; claim full
-implementation only after the corresponding code and tests have been
-added.
-
-------------------------------------------------------------------------
-
-## 1(d) Agent lifecycle
-
-The lifecycle consists of five stages:
-
-1.  **Understand** -- identify the customer's intent, entities and
-    missing information.
-2.  **Plan** -- select the tool or sequence of tools.
-3.  **Act** -- call the selected tool with validated inputs.
-4.  **Observe** -- inspect the actual tool/database result and decide
-    what to do next.
-5.  **Respond** -- provide an answer grounded in the observed result.
-
-The examples below use outputs generated by the current ServiceMate
-baseline and recorded in `data/run_log.jsonl`. They are actual baseline
-outputs, not simulated LLM responses.
-
-### Example 1: Search for a book (single-step request)
-
-**Customer request:** "Search The Alchemist"
-
-  ------------------------------------------------------------------------------------
-  Lifecycle stage         What ServiceMate does   Observed result
-  ----------------------- ----------------------- ------------------------------------
-  Understand              `parse_intent()`        Intent: `search`; query:
-                          identifies a            `The Alchemist`.
-                          book-search request and 
-                          extracts the phrase.    
-
-  Plan                    Selects the catalogue   `search_books(c, "The Alchemist")`
-                          search tool.            
-
-  Act                     Executes the search     Search tool is called.
-                          against SQLite.         
-
-  Observe                 Reads the returned      `B001 – The Alchemist`; author
-                          catalogue record.       `Paulo Coelho`; category `Fiction`;
-                                                  `available=1`.
-
-  Respond                 Formats the result for  "Search results: B001 --- The
-                          the customer.           Alchemist by Paulo Coelho
-                                                  (available)."
-  ------------------------------------------------------------------------------------
-
-**Actual context-budget log for this turn**
-
-  Logged field               Value
-  ------------------------ -------
-  Estimated tokens             159
-  Maximum context budget     3,000
-  System                       133
-  User                           5
-  History                        1
-  Memory                         1
-  Tools                          1
-  Reply reserve                  7
-  Overhead                      11
-  Removed context items       None
-
-The component estimates add up to 159 tokens. The implementation uses a
-character-based estimate (`tok()`), approximately characters divided by
-four. These are estimates, not exact tokenizer measurements.
-
-### Example 2: Check customer fines (single-step request)
-
-**Customer request:** "Check fines"
-
-  ----------------------------------------------------------------------------------
-  Lifecycle stage         What ServiceMate does   Observed result
-  ----------------------- ----------------------- ----------------------------------
-  Understand              `parse_intent()`        Intent: `fines`.
-                          identifies a fine       
-                          enquiry.                
-
-  Plan                    Selects fine retrieval  `customer_fines(c, customer_id)`
-                          for the current         
-                          customer.               
-
-  Act                     Executes the fine query Fine tool is called for the
-                          against SQLite.         selected customer.
-
-  Observe                 Reads the fine records  For customer `C100`, fine `F001`
-                          returned by the         is ₹50 and unpaid.
-                          database.               
-
-  Respond                 Displays amount and     "Your outstanding fine is ₹50.00."
-                          payment status.         
-  ----------------------------------------------------------------------------------
-
-**Actual context-budget log:** 158 estimated tokens out of 3,000; no
-context items were removed.
-
-### Example 3: Reserve a book (multi-step request with confirmation)
-
-**Customer request:** "Reserve The Alchemist"
-
-A reservation changes library data. ServiceMate must not create it until
-the customer confirms.
-
-#### Turn 1 -- Request and confirmation gate
-
-  --------------------------------------------------------------------------------------
-  Lifecycle stage         What ServiceMate does   Observed result
-  ----------------------- ----------------------- --------------------------------------
-  Understand              Detects a reservation   Intent: `reserve`.
-                          request for the         
-                          selected book.          
-
-  Plan                    Requires explicit       Reservation must not yet be committed.
-                          confirmation before     
-                          creating the            
-                          reservation.            
-
-  Act                     Calls the reservation   `reserve(..., confirmed=False, ...)`
-                          workflow without        
-                          confirmation.           
-
-  Observe                 Inspects the tool       Status: `confirmation_required`.
-                          result.                 
-
-  Respond                 Asks the customer to    "Please confirm before I reserve this
-                          confirm.                book."
-  --------------------------------------------------------------------------------------
-
-**Actual context-budget log:** 159 estimated tokens out of 3,000; no
-context items were removed.
-
-#### Turn 2 -- Customer confirms
-
-**Customer request:** "Yes, confirm the reservation."
-
-  -------------------------------------------------------------------------------------------------
-  Lifecycle stage         What ServiceMate does   Observed result
-  ----------------------- ----------------------- -------------------------------------------------
-  Understand              Interprets the reply as Confirmation: `true` in the CLI/test run.
-                          confirmation of the     
-                          pending reservation.    
-
-  Plan                    Continues the           Call reservation tool with confirmation and
-                          reservation for the     request key.
-                          same customer and book. 
-
-  Act                     Executes the            `reserve(..., confirmed=True, request_key=...)`
-                          reservation operation.  
-
-  Observe                 Inspects the database   Status: `success`; reservation reference:
-                          operation result.       `R4BD3D473`; book: `The Alchemist`.
-
-  Respond                 Confirms only after the "Your reservation for The Alchemist was
-                          successful tool result. successful. Reservation ID: R4BD3D473."
-  -------------------------------------------------------------------------------------------------
-
-**Actual context-budget log:** 159 estimated tokens out of 3,000; no
-context items were removed.
-
-### Token measurement limitation and required instrumentation
-
-The current `run_log.jsonl` records an estimated token count for the
-complete turn and a breakdown by prompt component. It does **not**
-record separate token counts for Understand, Plan, Act, Observe and
-Respond. Tool calls in the current baseline are also not separate LLM
-calls. It would therefore be incorrect to invent token counts for each
-lifecycle stage.
-
-For the final submission, add stage-level logging around the lifecycle.
-If a live LLM is integrated, record the model-reported input and output
-token counts for every LLM call. For tool execution, record the tool
-name, input, output, duration and status. Tool execution itself should
-not be labelled as LLM tokens. Replace or supplement the tables above
-with measured stage-level values from the final run.
-
-A suitable event structure is:
-
-``` json
-{
-  "session_id": "S001",
-  "turn_id": "T003",
-  "stage": "understand",
-  "input_summary": "Customer requests reservation for B001",
-  "output_summary": "Intent=reserve; book_id=B001",
-  "model": "actual-model-name-or-deterministic-parser",
-  "input_tokens": null,
-  "output_tokens": null,
-  "tool_name": null,
-  "tool_status": null
-}
-```
-
-Keep token values as `null` until measured. Do not present estimates as
-exact counts.
-
-### Summary of Task 1
-
-ServiceMate is designed as a library-service assistant with three
-functions: book search, book reservation and fine checking. Its
-architecture separates the user interface, conversation manager, tools,
-database, short-term conversation state, long-term memory and event
-logging. Direct routing is preferred for simple read-only requests,
-while a controlled multi-step workflow is used for reservations. The
-current baseline demonstrates real search, fine and reservation outputs
-and keeps estimated context usage well below the 3,000-token limit for
-these sample turns. However, the present code uses deterministic intent
-parsing and turn-level token estimates. A live LLM, full ReAct planner
-and stage-level token instrumentation must be added before reporting
-those as implemented results.
-
-------------------------------------------------------------------------
-
-## References to assignment requirements
-
--   Group 123 is assigned Variant V16: Library Services with the Small
-    Context Window challenge (assignment page 3).
--   V16 requires the complete prompt, including a 400-token reply
-    reserve, to fit within 3,000 tokens and requires showing what is cut
-    each turn (assignment page 3).
--   Task 1(a)--1(d) require the service description, architecture,
-    orchestration-pattern choices and lifecycle evidence with tokens
-    (assignment pages 4--5).
+### Component responsibilities
+
+| Component | File / Function | Responsibility |
+|---|---|---|
+| User interface | `app.py` | Provides customer selection, chat interaction, book selection, reservation confirmation, cancellation, and library sidebar operations. |
+| Workflow orchestrator | `task3_react.py` — `run_react()` | Coordinates multi-step requests, tool execution, observations, confirmation, and task resumption. |
+| Tool layer | `task3_tools.py` | Validates inputs and exposes customer-scoped library operations. |
+| Book search | `tool_search_books()` | Searches the catalogue and returns matching book records. |
+| Availability | `tool_check_availability()` | Validates the customer and book ID before checking availability. |
+| Fine retrieval | `tool_check_fines()` | Retrieves fine records for the selected customer and calculates the unpaid total. |
+| Reservation | `tool_reserve_book()` | Requires confirmation and a valid idempotency key before creating a reservation. |
+| Baseline service | `servicemate.py` — `run_turn()` | Provides deterministic intent routing and direct tool execution. |
+| Context management | `context_manager.py` — `build_context()` | Estimates context size, preserves reserved capacity, and removes lower-priority context when required. |
+| Conversation memory | `memory_manager.py` | Maintains short-term conversation state and consent-based long-term preferences. |
+| Persistent storage | SQLite — `connect()` | Stores customers, books, loans, reservations, fines, memory, conversation state, and agent tasks. |
+| Event logging | `servicemate.py` — `log()` | Records operational events and context-budget information using a privacy-conscious field allowlist. |
+
+### Key design decisions
+
+**1. Streamlit for the interface**
+
+Streamlit provides a lightweight conversational interface and supports interactive controls for selecting books, confirming reservations, and cancelling operations.
+
+**2. SQLite for persistence**
+
+SQLite provides relational storage for the controlled library dataset. It supports transactional reservation operations and persistent customer, memory, and task records without requiring a separate database server.
+
+**3. Separation of orchestration and tools**
+
+The orchestrator determines the sequence of operations, while the tool layer performs validated library actions. This separation makes individual operations easier to test and maintain.
+
+**4. Persistent workflow state**
+
+The `agent_tasks` table stores task identifiers, customer identifiers, workflow status, and serialized state. This allows an interrupted multi-step operation to resume using its saved task identifier and customer context.
+
+**5. Separate short-term and long-term memory**
+
+Conversation state and saved preferences are maintained separately. Short-term state retains a limited number of recent turns, while long-term preferences require customer consent and are stored persistently.
+
+**6. Explicit context-budget enforcement**
+
+The context manager accounts for system instructions, current user input, conversation history, memory, tool output, response reserve, and overhead reserve. It prioritizes preserving system instructions and the current request while trimming lower-priority context.
+
+**7. Deterministic workflow control**
+
+The current orchestration uses deterministic planning and explicit conditions rather than an autonomous LLM planner. This provides predictable execution and makes safety conditions, tool outcomes, and state transitions testable.
+
+### Architectural alternatives
+
+| Alternative | Design decision | Rationale |
+|---|---|---|
+| One function for all library operations | Separate tools | Independent validation, execution, and testing are easier to maintain. |
+| Remote database server | SQLite | The controlled assignment dataset does not require additional database infrastructure. |
+| Unbounded conversation history | Bounded context | Prevents context growth from exceeding the V16 budget. |
+| Automatically storing every conversation as memory | Consent-based preferences | Limits persistent personal information to deliberately saved preferences. |
+| Immediate reservation without confirmation | Explicit confirmation gate | Prevents unintended database changes. |
+| Fully autonomous planning for every request | Deterministic routing and constrained workflow | Simple requests do not require unnecessary planning, while multi-step requests retain controlled execution. |
+
+---
+
+## 1(c) Selection of Orchestration Pattern
+
+The orchestration pattern is selected according to the number of steps, dependencies between actions, and potential impact of the requested operation.
+
+| Customer request | Suitable pattern | Execution approach |
+|---|---|---|
+| "Find The Alchemist." | Direct tool call | Search the catalogue and return matching records. |
+| "Find books by A.P.J. Abdul Kalam." | Direct tool call | Search using the author name. |
+| "How much fine do I have?" | Direct tool call | Retrieve the current customer's fine records and calculate the unpaid total. |
+| "Is The Alchemist available?" | Sequential workflow | Search for the book, then check availability. |
+| "Reserve The Alchemist." | Constrained multi-step workflow | Search, check availability, request confirmation, and reserve after approval. |
+| "Find The Alchemist and reserve it if available." | ReAct-style workflow | Observe search and availability results before deciding whether to request confirmation and reserve. |
+| "Check my fine and find The Alchemist." | Multiple read-only tool calls | Execute the fine and search operations and present both results. |
+| "Tell me the latest cricket score." | Out-of-scope response | Respond without invoking library tools. |
+
+### Why direct routing is suitable for simple requests
+
+A catalogue search or fine enquiry has a clear intent and can be completed through a single read-only operation. A direct tool call reduces unnecessary orchestration and provides predictable execution.
+
+### Why a ReAct-style workflow is suitable for reservations
+
+A reservation has dependent steps:
+
+1. Identify the requested book.
+2. Check availability.
+3. Ask the customer to confirm the reservation.
+4. Execute the reservation only after confirmation.
+5. Observe the database result.
+6. Return the reservation outcome.
+
+The next action depends on the previous tool result. For example, an unavailable book must not proceed to reservation. A request requiring clarification must not proceed until the customer provides a valid selection.
+
+### Implemented orchestration behaviour
+
+The implementation in `task3_react.py` follows a deterministic ReAct-style sequence:
+
+- **Think / Plan:** Select the required tool sequence based on the request.
+- **Act:** Execute the appropriate validated tool.
+- **Observe:** Inspect the tool result and update the task state.
+- **Continue or stop:** Request clarification, request confirmation, report failure, or complete the task.
+
+This is a constrained ReAct-style workflow, not an autonomous LLM-driven planning loop. Its control flow is implemented in Python and its task state is persisted in SQLite.
+
+---
+
+## 1(d) Agent Lifecycle
+
+ServiceMate's workflow lifecycle consists of five stages.
+
+| Stage | Purpose |
+|---|---|
+| Understand | Identify the customer request, intent, entities, and missing information. |
+| Plan | Determine the required tools and their execution order. |
+| Act | Execute the selected tools using validated inputs. |
+| Observe | Inspect tool outputs, errors, and database results. |
+| Respond | Return a result grounded in the observed outcome. |
+
+### Lifecycle example: Multi-step book availability request
+
+**Customer request:** "Is The Alchemist available?"
+
+The lifecycle trace below uses the recorded Task 1(d) execution, which searched for *The Alchemist* and checked its availability.
+
+| Stage | Execution | Recorded evidence |
+|---|---|---|
+| Understand | Interpret the book enquiry and identify the title. | Request identified as a book lookup. |
+| Plan | Select book search followed by availability verification. | Two tool operations selected. |
+| Act | Execute catalogue search and availability check. | Both tool operations executed. |
+| Observe | Inspect the returned catalogue and availability results. | The Alchemist, book ID `B001`, was reported unavailable. |
+| Respond | Return the observed result to the customer. | "The Alchemist is currently unavailable." |
+
+**Execution summary**
+
+| Metric | Recorded value |
+|---|---:|
+| Task ID | `TASK1D-20261211160914029163` |
+| Workflow status | Completed |
+| Tool operations | 2 |
+| Execution duration | 85.893 ms |
+| Overall estimated context usage | 941 tokens |
+| Maximum context budget | 3,000 tokens |
+| LLM token usage | Not applicable to this deterministic execution |
+
+### Lifecycle-stage token estimates
+
+The lifecycle trace includes character-based token estimates for the individual stages.
+
+| Lifecycle stage | Estimated tokens |
+|---|---:|
+| Understand | 35 |
+| Plan | 10 |
+| Act | 65 |
+| Observe | 63 |
+| Respond | 10 |
+
+The stage figures are estimates derived from the recorded execution. Act and Observe include overlapping tool-interaction information; therefore, these values should not be summed as independent token consumption. The overall context estimate is reported separately.
+
+### Reservation lifecycle and confirmation
+
+A reservation is a data-changing operation, so ServiceMate uses an explicit confirmation gate.
+
+| Step | System behaviour | Expected outcome |
+|---|---|---|
+| Book identification | Search the catalogue and identify the selected book. | A valid book record is identified. |
+| Availability check | Verify the book's availability. | Unavailable books stop the workflow. |
+| Confirmation request | Present the selected book and request customer approval. | The task enters `awaiting_confirmation`. |
+| Customer approval | Receive explicit confirmation. | The workflow can continue. |
+| Reservation execution | Call the reservation tool with a stable request key. | Database transaction creates the reservation. |
+| Observation | Inspect the tool response. | Success or failure is identified from the database result. |
+| Customer response | Present the reservation reference only on success. | The response reflects the actual operation outcome. |
+
+The workflow also supports ambiguous book selection, persistent cancellation, customer-scoped task retrieval, and duplicate-request protection.
+
+### Context-budget management
+
+The V16 context manager uses a maximum context budget of 3,000 estimated tokens, including:
+
+| Context component | Budget / policy |
+|---|---:|
+| System instructions | 500 tokens |
+| Current user input | 300 tokens |
+| Conversation history | 700 tokens |
+| Long-term memory | 300 tokens |
+| Tool results | 400 tokens |
+| Response reserve | 400 tokens |
+| Overhead reserve | 400 tokens |
+| **Total** | **3,000 tokens** |
+
+The implementation uses a reproducible character-based approximation:
+
+`tok(s) = max(1, ceil(len(s) / 4))`
+
+When the context exceeds the limit, the context manager applies this trimming order:
+
+1. Oldest conversation-history content.
+2. Memory content.
+3. Tool-result content.
+4. The suffix of the current user request, if necessary.
+5. The prefix of system instructions, as a final fallback.
+
+The response and overhead reserves remain fixed. The context report records the estimated total, section-level usage, removed sections, and whether the final context is within budget.
+
+These values are estimates rather than exact model-tokenizer measurements.
+
+---
+
+## Task 1 Summary
+
+ServiceMate V16 uses a layered architecture for conversational library services. The Streamlit interface delegates multi-step requests to a deterministic ReAct-style orchestrator, which invokes validated tools and persists workflow state in SQLite. Simple read-only requests are handled through direct routing, while reservations use a controlled workflow with availability checks, explicit confirmation, and idempotency protection.
+
+The system also separates short-term conversation state from consent-based long-term memory and provides context-budget management for the 3,000-token V16 constraint. The recorded lifecycle trace demonstrates a completed two-tool workflow, with stage-level estimates and an overall context estimate.
+
+The design emphasizes predictable execution, customer-scoped operations, observable tool outcomes, and controlled handling of data-changing actions.
+
+---
+
+## Assignment Requirement Mapping
+
+| Task 1 requirement | Document section |
+|---|---|
+| 1(a) Service description and key functions | Section 1(a) |
+| 1(b) Architecture and component responsibilities | Section 1(b) |
+| 1(c) Orchestration-pattern selection and rationale | Section 1(c) |
+| 1(d) Lifecycle stages, execution example, and token estimates | Section 1(d) |
+| V16 small-context-window constraint | Sections 1(b) and 1(d) |
