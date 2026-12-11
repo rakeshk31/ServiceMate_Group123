@@ -220,3 +220,13 @@
 {"ts": "2026-12-11T09:43:37.698252", "event": {"type": "react_observation", "step": "check_availability", "task_id": "UI-5e2cec345226"}}
 {"ts": "2026-12-11T09:44:02.881561", "event": {"type": "react_start", "task_id": "UI-5e2cec345226"}}
 {"ts": "2026-12-11T09:44:02.904103", "event": {"type": "react_cancelled", "task_id": "UI-5e2cec345226"}}
+{"ts": "2026-12-11T11:26:57.339624", "event": {"type": "react_start", "task_id": "UI-899124a8cc62"}}
+{"ts": "2026-12-11T11:26:57.367908", "event": {"type": "react_observation", "step": "search_books", "task_id": "UI-899124a8cc62"}}
+{"ts": "2026-12-11T11:27:13.299439", "event": {"type": "react_start", "task_id": "UI-d5e450dfbfb7"}}
+{"ts": "2026-12-11T11:27:13.319009", "event": {"type": "react_observation", "step": "search_books", "task_id": "UI-d5e450dfbfb7"}}
+{"ts": "2026-12-11T11:27:29.866097", "event": {"type": "react_start", "task_id": "UI-7519eb240542"}}
+{"ts": "2026-12-11T11:27:29.887955", "event": {"type": "react_observation", "step": "search_books", "task_id": "UI-7519eb240542"}}
+{"ts": "2026-12-11T11:28:35.852382", "event": {"type": "react_start", "task_id": "UI-6eec906e61c3"}}
+{"ts": "2026-12-11T11:28:35.872402", "event": {"type": "react_observation", "step": "search_books", "task_id": "UI-6eec906e61c3"}}
+{"ts": "2026-12-11T11:32:18.211707", "event": {"type": "react_start", "task_id": "UI-6e77452ec17d"}}
+{"ts": "2026-12-11T11:32:18.231167", "event": {"type": "react_observation", "step": "search_books", "task_id": "UI-6e77452ec17d"}}
