@@ -1,48 +1,69 @@
 
-# Credentials and environment
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+secrets.toml
 
 # Python virtual environments
 .venv/
 venv/
 env/
+ENV/
 
-# Python cache
+# Python generated files
 __pycache__/
 *.py[cod]
+*$py.class
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
 
-# Local databases and runtime data
-data/*.db
-data/*.sqlite
-data/*.sqlite3
+# Streamlit
+.streamlit/secrets.toml
+.streamlit/cache/
 
-# Local logs
+# SQLite and local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Runtime logs and local data
 *.log
-
-# OS and IDE files
-.DS_Store
-Thumbs.db
-.vscode/
+data/run_log.jsonl
+data/*.jsonl
 
 # Temporary and archive files
 *.tmp
 *.bak
 *.zip
-# All SQLite database files, anywhere in the project
-*.db
-*.sqlite
-*.sqlite3
+*.old
+
 # Historical backup files
 *_backup*.py
 *_backup*.db
-# Local inspection output
-experiments_inventory.txt
-# Historical backup files
-*_backup*.py
 *_backup*.txt
 *_backup*.json
+
+# Local inspection output
+experiments_inventory.txt
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Build and distribution
+build/
+dist/
+*.egg-info/
+# Local diagnostic utilities
+inspect_databases.py
+
+# Historical experiment scripts
+experiments/token_budget_compare_before_fix.py

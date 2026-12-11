@@ -181,28 +181,41 @@ def run_react(
 
         query = message
 
+        # Remove the request prefix while retaining the book title.
         query = re.sub(
             r"(?i)^\s*(?:please\s+)?(?:search\s+for|search|find|look\s+for|reserve|borrow)\s+",
             "",
             query
         )
 
+        # Remove follow-up actions so compound requests leave only the title.
         query = re.sub(
             r"(?i)\s+and\s+(?:then\s+)?(?:reserve|borrow)\b.*$",
             "",
             query
         )
+        query = re.sub(
+            r"(?i)\s+and\s+(?:then\s+)?(?:check\s+(?:the\s+)?)?(?:availability|if\s+available)\b.*$",
+            "",
+            query
+        )
+
+        # Detect requests that explicitly state that the book title is missing.
+        missing_title = re.search(
+            r"(?i)\b(?:without\s+(?:a\s+)?title|no\s+title|title\s+unknown)\b",
+            message
+        )
 
         query = " ".join(query.split()).strip(" ?.,")
-        
-        if not query:
+
+        if missing_title or not query:
             state["status"] = "needs_clarification"
             _save(task_id, customer_id, "needs_clarification", state)
 
             return {
                 "status": "needs_clarification",
                 "task_id": task_id,
-                "message": "Which book would you like me to search for?",
+                "message": "Which book would you like me to reserve? Please provide its title.",
                 "state": state
             }
 

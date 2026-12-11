@@ -1,79 +1,211 @@
 # Task 5 – Model Comparison, Optimisation and Monthly Cost
+
 **ServiceMate V16 | Group 123**
 
-## Files added
+## 1. Objective
 
-| File | Purpose | Task |
-|---|---|---|
-| `task5_model_eval.py` | Shared API call, schema validation, quality scoring, latency/token/cost measurement | 5(a), 5(b), 5(c) |
-| `prompts/system_prompt_optimized.txt` | Compact system prompt used for optimisation experiment | 5(b) |
-| `experiments/task5_test_cases.csv` | Fixed 30-case evaluation set copied from Task 2 | 5(a), 5(b) |
-| `experiments/task5_model_comparison.py` | Calls two LLMs on identical cases and tests baseline vs compact prompt | 5(a), 5(b) |
-| `experiments/task5_cost_estimator.py` | Scales measured tokens to a monthly workload | 5(c) |
-| `experiments/task5_model_comparison_results.json` | Generated actual evaluation measurements | 5(a), 5(b) |
-| `experiments/task5_monthly_cost_estimate.json` | Generated monthly cost estimate | 5(c) |
+Evaluate two language models for ServiceMate's request-understanding task, measure the impact of prompt optimisation, and estimate monthly inference costs using measured token consumption.
 
-## 5(a) Model comparison plan
+The experiments documented here reuse the controlled Groq evaluation performed for Task 2 (`servicemate_task2_groq_20261210`). They are not a separate independent model evaluation.
 
-Models: `gpt-5.4-mini` and `gpt-5.2`. Both receive the same 30 user messages from `task5_test_cases.csv`, the same baseline system prompt, the same JSON output contract and the same output-token ceiling. They are compared using:
+## 2. Evidence files
 
-- **Quality:** primary-intent accuracy, entity extraction accuracy, missing-detail/clarification accuracy and schema-valid rate. These are directly relevant because the model interprets library requests and must not invent missing book details.
-- **Speed:** wall-clock latency per API request; report mean, median (p50) and p95. The experiment is sequential, so latency includes network/API variation and is not a controlled hardware benchmark.
-- **Cost:** provider-reported input and output token counts multiplied by the standard API price per million tokens. The rates currently configured (USD per 1M tokens) are gpt-5.4-mini: $0.375 input / $2.25 output; gpt-5.2: $0.875 input / $7.00 output. They are based on the official [OpenAI API pricing page](https://developers.openai.com/api/docs/pricing) checked on 7 December 2026; verify again before submission because rates and model availability can change.
+| File | Purpose |
+|---|---|
+| `experiments/task2/groq_task2_summary_servicemate_task2_groq_20261210.json` | Consolidated model evaluation results |
+| `experiments/task2/groq_task2_results_servicemate_task2_groq_20261210.csv` | Per-case evaluation results |
+| `experiments/task2/groq_task2_calls_servicemate_task2_groq_20261210.jsonl` | Individual API-call evidence |
+| `experiments/task5_offline_parser_results.json` | Offline baseline versus improved rule-based parser |
+| `experiments/task5_cost_estimator.py` | Monthly cost calculation using measured Groq tokens |
+| `experiments/task5_monthly_cost_estimate.json` | Generated monthly cost projection |
+| `experiments/task5_test_cases.csv` | Fixed 30-case evaluation dataset |
 
-Recommend the model with the best balance of quality and latency/cost. Do not choose on price alone: schema validity and intent accuracy are safety-relevant. A quality tie can justify the cheaper/faster model. The script prints the measured evidence; do not write invented scores in the report.
+## 3. Task 5(a) – Model comparison
 
-## 5(b) Optimisation
+### Experimental setup
 
-Optimisation: **compact prompt / remove few-shot examples**. The original Task 2 prompt plus two examples is used as the baseline. The compact prompt preserves the same identity, reservation-confirmation, no-hallucination, multi-request, clarification and JSON-output rules but removes repeated wording and example turns. The output ceiling remains unchanged, so the test isolates prompt/input reduction rather than intentionally shortening answers.
+- Provider: Groq
+- Models: `openai/gpt-oss-20b` and `qwen/qwen3.8-27b`
+- Dataset: 30 fixed ServiceMate request-understanding cases
+- Temperature: 0
+- Maximum completion tokens: 1,200
+- Conditions: V1 zero-shot, V2 zero-shot and V2 few-shot
+- Total primary API attempts: 180
+- Recovery calls: excluded
 
-The experiment evaluates both models with both prompt variants. For the recommended model, compare:
-- primary-intent, entity, missing-detail and schema-valid rates (quality must not fall materially; ideally remain equal on this test set)
-- average input tokens and total tokens per request
-- mean and p95 latency
-- measured API cost per request
+For a direct model comparison, both models' V1 zero-shot results are compared below. This keeps the prompt version and prompting approach consistent.
 
-If compact prompt reduces tokens but lowers quality, do not claim it is lossless; revise the compact prompt and rerun. The 30-case set is a small fixed evaluation set, not proof of general performance.
+### Model comparison results
 
-## 5(c) Monthly cost assumptions
+| Metric | GPT-OSS 20B | Qwen 3.8 27B |
+|---|---:|---:|
+| Valid outputs | 90.00% | 100.00% |
+| Intent accuracy on valid outputs | 96.30% | 100.00% |
+| Entity accuracy | 92.59% | 96.67% |
+| Clarification accuracy | 81.48% | 96.67% |
+| Mean latency | 1,297.75 ms | 687.61 ms |
+| Total tokens across 30 cases | 24,041 | 15,840 |
+| API errors | 1 | 0 |
+| Validation errors | 2 | 0 |
 
-The estimator assumes **100 user requests/day × 30 days = 3,000 requests/month**, one model call per request, standard API pricing, and no retries, tool calls, taxes, hosting, or currency conversion. It uses average input/output tokens actually reported by the model for the 30 test cases, scaled to 3,000 requests. It compares baseline-prompt and compact-prompt usage for the selected model.
+### Interpretation
+
+Qwen 3.8 27B performed better on the evaluated dataset:
+
+- It achieved 100% valid outputs compared with 90% for GPT-OSS 20B.
+- It achieved higher measured intent, entity and clarification accuracy.
+- Its mean latency was lower in this experiment.
+- It consumed fewer total tokens across the 30 cases.
+
+Qwen 3.8 27B is therefore the preferred candidate for the evaluated workload.
+
+This conclusion is limited to the fixed 30-case dataset. It does not establish universal model superiority or production-level reliability.
+
+### Additional GPT-OSS observation
+
+GPT-OSS V2 zero-shot achieved 93.33% valid outputs and 100% intent accuracy on valid outputs. This demonstrates that prompt changes also affected its measured performance.
+
+## 4. Task 5(b) – Prompt optimisation
+
+### Optimisation approach
+
+The experiment compares two prompting approaches using Qwen 3.8 27B and the same V2 prompt version:
+
+- Before optimisation: few-shot prompting with two examples.
+- After optimisation: zero-shot prompting without the two examples.
+
+The purpose is to reduce repeated prompt context while preserving the instructions and JSON output contract.
+
+### Measured results
+
+| Metric | Before: Few-shot | After: Zero-shot |
+|---|---:|---:|
+| Valid output rate | 100.00% | 100.00% |
+| Intent accuracy | 100.00% | 100.00% |
+| Entity accuracy | 96.67% | 96.67% |
+| Clarification accuracy | 100.00% | 100.00% |
+| Mean latency | 907.30 ms | 1,432.73 ms |
+| Input tokens | 27,117 | 17,607 |
+| Output tokens | 2,964 | 3,034 |
+| Total tokens | 30,081 | 20,641 |
+
+### Token reduction
+
+Total token reduction:
+
+`(30,081 - 20,641) / 30,081 × 100 = 31.38%`
+
+Input token reduction:
+
+`(27,117 - 17,607) / 27,117 × 100 = 35.07%`
+
+The zero-shot approach reduced total token consumption by 31.38% while maintaining the same measured quality scores on the 30-case dataset.
+
+### Trade-off
+
+Mean latency increased from 907.30 ms to 1,432.73 ms in the zero-shot run.
+
+Therefore:
+
+- Token consumption improved.
+- Measured quality remained unchanged.
+- Latency did not improve in this run.
+
+The experiment supports a prompt-token and cost optimisation claim, not a latency optimisation claim.
+
+## 5. Task 5(c) – Monthly cost estimation
+
+### Workload assumptions
+
+| Parameter | Assumption |
+|---|---:|
+| Requests per day | 100 |
+| Days per month | 30 |
+| Monthly requests | 3,000 |
+| Model calls per request | 1 |
+| Currency | USD |
+
+The calculation uses average input and output tokens measured in the 30-case Qwen V2 experiments, scaled to 3,000 requests per month.
+
+### Pricing assumptions
+
+The estimator uses the following Groq pricing values, in USD per million tokens:
+
+| Token type | Rate |
+|---|---:|
+| Input | $0.80 |
+| Output | $4.00 |
+
+These are the rates configured for the estimate. Model pricing and availability should be rechecked against Groq's published pricing before production use.
+
+### Cost calculation
 
 Formula:
 
-`Monthly USD = (monthly_input_tokens × input_USD_per_1M + monthly_output_tokens × output_USD_per_1M) / 1,000,000`
+`Monthly cost = (monthly input tokens × input rate + monthly output tokens × output rate) / 1,000,000`
 
-The generated JSON reports before/after cost and percentage savings. Update `MODEL` in `task5_cost_estimator.py` if your measured recommendation differs. Cost estimates are approximate workload projections, not a bill forecast.
+#### Before optimisation – Few-shot
 
-## Run in Google Colab
+- Average input tokens/request: 903.90
+- Average output tokens/request: 98.80
+- Monthly input tokens: 2,711,700
+- Monthly output tokens: 296,400
+- Monthly input cost: $2.16936
+- Monthly output cost: $1.18560
 
-1. Upload/extract the Task 5 project ZIP.
-2. Install dependencies and set your API key securely (do not paste it into a notebook saved/shared):
+**Total projected monthly cost: $3.35496**
 
-```python
-!pip install -r requirements.txt
-import os, getpass
-os.environ["OPENAI_API_KEY"] = getpass.getpass("OpenAI API key: ")
-```
+#### After optimisation – Zero-shot
 
-3. Run the 120-call comparison (30 cases × 2 models × 2 prompts):
+- Average input tokens/request: 586.90
+- Average output tokens/request: 101.13
+- Monthly input tokens: 1,760,700
+- Monthly output tokens: 303,400
+- Monthly input cost: $1.40856
+- Monthly output cost: $1.21360
 
-```python
-!python experiments/task5_model_comparison.py
-```
+**Total projected monthly cost: $2.62216**
 
-4. Set `MODEL` in `experiments/task5_cost_estimator.py` to the recommended model, then run:
+### Monthly savings
 
-```python
-!python experiments/task5_cost_estimator.py
-```
+- Before optimisation: $3.35496
+- After optimisation: $2.62216
+- Monthly savings: $0.73280
+- Percentage savings: 21.84%
 
-5. Include the generated JSON files and actual console outputs in the report. API calls are billable. Check model availability and pricing before running. If a model ID is unavailable for your API project, replace it in `MODEL_CHOICES` and update its rates from the official pricing page.
+The projected monthly cost decreases by 21.84% under the assumed workload.
 
-## Limitations
+## 6. Offline parser improvement – Supporting evidence
 
-- The model calls are real and billable; the generated result files do not exist until the experiment is run with a valid API key.
-- The dataset has 30 fixed cases and uses the first extracted request for primary-intent scoring. Multi-intent order and unsupported-part handling should also be manually inspected for representative examples.
-- Entity scoring is exact substring matching against the expected title/ID/author/genre field; this is simple and may penalize harmless paraphrases.
-- Latency varies with network, service load, region and API queueing.
-- This evaluates request understanding, not end-to-end book search, reservation execution or fine calculation.
+A separate offline rule-based parser experiment was performed using the same 30-case dataset.
+
+| Metric | Baseline parser | Improved parser |
+|---|---:|---:|
+| Correct predictions | 19/30 | 30/30 |
+| Incorrect predictions | 11/30 | 0/30 |
+| Accuracy | 63.33% | 100.00% |
+
+This represents an improvement of 36.67 percentage points.
+
+This is evidence of rule-based parser improvement. It is not an LLM comparison and is not included in the Groq monthly cost calculation.
+
+## 7. Limitations and reliability considerations
+
+1. The evaluation uses a fixed dataset of 30 cases; results may not generalise to all customer requests.
+2. Intent accuracy on valid outputs excludes invalid outputs. Valid-output rate must therefore be considered alongside accuracy.
+3. API errors, JSON parsing errors and validation errors affect the overall reliability of the model response.
+4. Latency is affected by provider load, network conditions and API queueing.
+5. The evaluation measures request understanding, not end-to-end search, reservation execution or fine calculation.
+6. The monthly cost estimate assumes one model call per request and excludes retries, tool calls, hosting, taxes and currency conversion.
+7. Monthly cost is a workload projection, not a guaranteed invoice.
+8. Pricing and model availability can change and should be verified before deployment.
+
+## 8. Conclusion
+
+The controlled evaluation indicates that Qwen 3.8 27B was the stronger candidate on the tested ServiceMate request-understanding dataset.
+
+Removing few-shot examples from the Qwen V2 prompt reduced total token consumption by 31.38% without reducing measured quality scores. The estimated monthly inference cost decreased from $3.35496 to $2.62216 at 3,000 requests per month, a projected saving of 21.84%.
+
+The optimisation involved a latency trade-off: the zero-shot run was slower in this experiment. Model selection and prompt optimisation should therefore consider quality, token usage, latency and cost together.
+
+**Overall finding:** The experiments demonstrate a measurable reduction in prompt token consumption and projected inference cost while preserving the measured quality scores on the fixed evaluation dataset.
